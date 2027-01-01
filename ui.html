@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="UTF-8">
+<title>StyleKit</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:16px 20px 20px;background:#fff;color:#161d1b;font:13px/1.4 Inter,"Segoe UI",sans-serif;display:flex;flex-direction:column;height:100vh}
+header,.line,label,.themes{display:flex;align-items:center}
+header,.line{justify-content:space-between}
+header{margin-bottom:18px}
+#stats,.muted,#fonts,#hint{color:#57645f;font-size:12px}
+button,input{font:inherit}
+button,label{cursor:pointer}
+button{color:inherit;border:0;background:transparent;padding:6px;border-radius:6px;transition:background .15s,transform .15s}
+button:hover{background:#edf3f0}
+button:active{transform:translateY(1px)}
+:focus-visible{outline:2px solid #207b64;outline-offset:2px}
+#refresh{color:#185343;font-weight:600;margin-right:-5px}
+#title{padding:10px 12px;width:100%;border:1px solid #cdd6d2;border-radius:8px;margin:6px 0 17px;font-size:15px;font-weight:500;color:inherit}
+label,.heading{font-weight:600;gap:8px}
+input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:#22594b}
+section{padding:13px 0;border-top:1px solid #e4e9e7}
+#strip{display:flex;height:35px;border-radius:7px;overflow:hidden;margin-top:10px;background:#f2f5f4;align-items:center;justify-content:center}
+#strip span{height:100%;flex:1;box-shadow:inset 0 0 0 1px #1726210c}
+#fonts{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:9px;min-height:18px}
+.themes{border-radius:8px;background:#eef2f0;padding:3px;gap:3px}
+.themes button{width:84px;font-size:12px}
+.themes button[aria-pressed=true]{background:white;box-shadow:0 1px 3px #16271b22;font-weight:600}
+footer{margin-top:auto}
+#hint{margin:0 0 12px}
+#hint.error{color:#ad3020}
+#create{width:100%;padding:13px;background:#22594b;color:white;font-weight:600;border-radius:9px;font-size:14px}
+#create:enabled:hover{background:#144337}
+#create:disabled{background:#e8edea;color:#637069;cursor:default}
+</style>
+<body>
+<header><span id="stats" aria-live="polite">Проверяю выделение…</span><button id="refresh">Обновить</button></header>
+<label for="title">Название гайдлайна</label>
+<input id="title" maxlength="72" placeholder="Например, Forma Studio">
+<section>
+  <div class="line"><label><input id="palette" type="checkbox" checked>Палитра</label><span class="muted" id="colors"></span></div>
+  <div id="strip" class="muted"></div>
+</section>
+<section>
+  <div class="line"><label><input id="typefaces" type="checkbox" checked>Типографика</label><span class="muted" id="styles"></span></div>
+  <div id="fonts"></div>
+</section>
+<section class="line">
+  <span class="heading">Фон гайдлайна</span>
+  <div class="themes"><button id="light" aria-pressed="true">Светлый</button><button id="dark" aria-pressed="false">Тёмный</button></div>
+</section>
+<footer>
+  <p id="hint" role="status">Выдели фрейм или несколько слоёв в Figma.</p>
+  <button id="create" disabled>Создать гайдлайн</button>
+</footer>
+<script>
+const $ = id => document.getElementById(id);
+let data = {}, dark = false, edited = false, busy = false;
+function send(type, options) {
+  parent.postMessage({pluginMessage: {type, ...options}}, "*");
+}
+function update(error) {
+  const valid = ($("palette").checked && data.count) || ($("typefaces").checked && data.styles);
+  $("create").disabled = busy || !valid;
+  $("refresh").disabled = busy;
+  $("create").textContent = busy ? "Создаю…" : "Создать гайдлайн";
+  $("hint").className = error ? "error" : "";
+  $("hint").textContent = error || (!data.selected ? "Выдели фрейм или несколько слоёв в Figma."
+    : !data.count && !data.styles ? "Нет видимых цветов или текста. Измени выделение."
+    : !valid ? "Включи хотя бы один раздел с образцами."
+    : "Новый фрейм появится справа от макетов.");
+}
+$("title").oninput = () => { edited = true; };
+$("palette").onchange = $("typefaces").onchange = () => update();
+for (const mode of ["light", "dark"]) $(mode).onclick = () => {
+  dark = mode === "dark";
+  $("dark").setAttribute("aria-pressed", String(dark));
+  $("light").setAttribute("aria-pressed", String(!dark));
+};
+$("refresh").onclick = () => send("refresh");
+$("create").onclick = () => {
+  busy = true;
+  update();
+  send("build",{title:$("title").value,dark,palette:$("palette").checked,typefaces:$("typefaces").checked});
+};
+window.onmessage = event => {
+  const m = event.data && event.data.pluginMessage;
+  if (!m || event.source !== parent) return;
+  busy = false;
+  if (m.type === "error" && !m.reset) return update(m.message);
+  if (m.type !== "preview" && !m.reset) return;
+  data = m.reset ? {colors:[],samples:[],count:0,styles:0} : m;
+  $("stats").textContent = data.selected ? "Объектов: " + data.selected + "  ·  Слоёв: " + data.layers : "Нет выделения";
+  if (!edited) $("title").value = data.selected ? data.name.slice(0,72) : "";
+  $("colors").textContent = "Цветов: " + data.count;
+  $("styles").textContent = "Стилей: " + data.styles;
+  $("strip").textContent = data.count ? "" : "Нет образцов";
+  data.colors.forEach(c => {
+    const swatch = document.createElement("span");
+    swatch.style.background = c.hex;
+    swatch.style.opacity = c.alpha/100;
+    swatch.title = c.hex + " · " + c.alpha + "%";
+    $("strip").append(swatch);
+  });
+  const samples = [...new Set(data.samples.map(s=>s.family))].join("  ·  ");
+  $("fonts").textContent = samples || "Нет текстовых слоёв";
+  $("fonts").title = data.samples.map(s=>s.family+" "+s.style+" · "+s.size+" px").join("\n");
+  update(m.message);
+};
+send("refresh");
+</script>
+</body>
+</html>
